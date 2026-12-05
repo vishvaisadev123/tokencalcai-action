@@ -48,6 +48,8 @@ function runAudit(auditRoot, { withBudget }) {
 
   const result = spawnSync(command, commandArgs, {
     cwd: auditRoot,
+    // Lets the CLI tag its catalog request as an Action run (counted anonymously).
+    env: { ...process.env, TOKENCALC_CLIENT: 'action' },
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   });

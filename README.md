@@ -15,7 +15,9 @@ push) with:
   rough size of static prompts.
 
 Source code, prompts and usage rows stay on the runner. The only network call
-is to the public TokenCalc AI price catalog (and the GitHub API for the comment).
+is to the public TokenCalc AI price catalog (and the GitHub API for the comment). That request's User-Agent carries the CLI version, command and an
+`action` tag so TokenCalc can count runs; no repository, IP or identifier is
+stored. Set `DO_NOT_TRACK: '1'` in the job's `env` to opt out.
 
 ## Usage
 

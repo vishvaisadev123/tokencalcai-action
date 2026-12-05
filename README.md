@@ -1,0 +1,96 @@
+# TokenCalc AI Cost Check (GitHub Action)
+
+Comments the AI API cost change on every pull request and fails CI when a
+representative workload goes over budget.
+
+On each pull request it runs [`tokencalcai audit`](https://tokencalcai.com/tools/ai-project-audit)
+on the PR and on its base commit, then posts one comment (updated on every
+push) with:
+
+- **Budget result:** pass, over the limit, or incomplete. Incomplete means
+  missing, invalid, truncated or unpriced usage, and it fails closed.
+- **Usage fixture cost:** base vs this PR, cost per request, and an optional
+  monthly projection.
+- **AI calls in code:** model references added, removed or changed, and the
+  rough size of static prompts.
+
+Source code, prompts and usage rows stay on the runner. The only network call
+is to the public TokenCalc AI price catalog (and the GitHub API for the comment).
+
+## Usage
+
+```yaml
+name: AI cost check
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ai-cost:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: vishvaisadev123/tokencalcai-action@v1
+        with:
+          usage: fixtures/ai-usage.jsonl
+          max-usd: '0.50'
+          monthly-requests: '50000'
+```
+
+The usage fixture is a small JSON or JSONL file of representative requests
+with model names and token counts only. Leave the prompt text out:
+
+```jsonl
+{"model":"claude-sonnet-5-5","input_tokens":18000,"output_tokens":1200}
+{"model":"gpt-5.5","input_tokens":12000,"output_tokens":800}
+```
+
+When a PR changes prompts, context size or model choice, update the fixture
+in the same PR. The comment then shows the cost change, and the budget catches
+regressions.
+
+## Inputs
+
+| Input | Default | Description |
+| --- | --- | --- |
+| `root` | `.` | Project directory to audit. |
+| `usage` | | Usage fixture path, relative to `root`. |
+| `max-usd` | | Fail when the fixture's estimated cost exceeds this. Requires `usage`. |
+| `monthly-requests` | | Project the fixture's per-request cost to this monthly volume. |
+| `comment` | `true` | Post or update the PR comment. |
+| `fail-on-budget` | `true` | Fail the job on an exceeded or incomplete budget. |
+| `cli-version` | `latest` | `tokencalcai` npm version. |
+| `cli-path` | | Run a local `bin/cli.mjs` instead of npm (testing). |
+| `github-token` | `github.token` | Token for the comment; needs `pull-requests: write`. |
+
+Outputs: `budget-status`, `cost-usd`, `base-cost-usd`, `monthly-usd`,
+`base-monthly-usd`.
+
+On pull requests from forks the token is read-only. The comment is skipped
+with a warning, and the full report is still in the job summary.
+
+## Limits
+
+Estimates use public input/output list rates. They exclude provider discounts,
+prompt caching, tool and multimodal charges. The monthly figure is a straight
+projection of the fixture's average request, not a forecast of your invoice.
+Static prompt sizes are character-based estimates, not tokenizer counts.
+
+## Requirements
+
+- A Linux, macOS or Windows runner with Node.js 18 or later (`actions/setup-node`).
+- `max-usd` needs the [`tokencalcai`](https://www.npmjs.com/package/tokencalcai) CLI 0.4.0 or later. With an older CLI the check fails with "Budget not enforced" instead of passing silently.
+
+## Development
+
+```bash
+node --test
+```
+
+The CLI and the price catalog live at [tokencalcai.com](https://tokencalcai.com).
+Licensed under Apache-2.0.

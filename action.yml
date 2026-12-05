@@ -1,0 +1,69 @@
+name: TokenCalc AI Cost Check
+description: Comment the AI API cost change on each pull request and fail CI when a usage budget is exceeded.
+author: TokenCalc AI
+branding:
+  icon: dollar-sign
+  color: green
+
+inputs:
+  root:
+    description: Project directory to audit, relative to the repository root.
+    default: '.'
+  usage:
+    description: Path (relative to root) to a JSON or JSONL usage fixture with model names and input/output token counts.
+    default: ''
+  max-usd:
+    description: Fail when the estimated cost of the usage fixture exceeds this many US dollars. Requires usage.
+    default: ''
+  monthly-requests:
+    description: Optional monthly request volume used to project the fixture's per-request cost to a monthly figure.
+    default: ''
+  comment:
+    description: Post or update one pull request comment with the report ("true" or "false").
+    default: 'true'
+  fail-on-budget:
+    description: Fail the job when the budget is exceeded or usage cannot all be priced ("true" or "false").
+    default: 'true'
+  cli-version:
+    description: tokencalcai npm version to run.
+    default: 'latest'
+  cli-path:
+    description: Path to a local tokencalcai bin/cli.mjs to run instead of the npm package (for testing).
+    default: ''
+  github-token:
+    description: Token used to post the pull request comment. Needs pull-requests write permission.
+    default: ${{ github.token }}
+
+outputs:
+  budget-status:
+    description: pass, exceeded, incomplete, or not-set.
+    value: ${{ steps.check.outputs.budget-status }}
+  cost-usd:
+    description: Estimated cost of the usage fixture on the PR head.
+    value: ${{ steps.check.outputs.cost-usd }}
+  base-cost-usd:
+    description: Estimated cost of the usage fixture on the PR base.
+    value: ${{ steps.check.outputs.base-cost-usd }}
+  monthly-usd:
+    description: Projected monthly cost on the PR head, when monthly-requests is set.
+    value: ${{ steps.check.outputs.monthly-usd }}
+  base-monthly-usd:
+    description: Projected monthly cost on the PR base, when monthly-requests is set.
+    value: ${{ steps.check.outputs.base-monthly-usd }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/index.mjs"
+      env:
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_USAGE: ${{ inputs.usage }}
+        INPUT_MAX_USD: ${{ inputs.max-usd }}
+        INPUT_MONTHLY_REQUESTS: ${{ inputs.monthly-requests }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_FAIL_ON_BUDGET: ${{ inputs.fail-on-budget }}
+        INPUT_CLI_VERSION: ${{ inputs.cli-version }}
+        INPUT_CLI_PATH: ${{ inputs.cli-path }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}

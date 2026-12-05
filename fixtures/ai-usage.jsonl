@@ -1,0 +1,4 @@
+{"model":"claude-sonnet-5-5","input_tokens":18000,"output_tokens":1200}
+{"model":"claude-sonnet-5-5","input_tokens":22000,"output_tokens":900}
+{"model":"claude-haiku-5-5","input_tokens":6000,"output_tokens":400}
+{"model":"gpt-5.5","input_tokens":12000,"output_tokens":800}

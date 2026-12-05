@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test
+
+  self-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Runs this action against its own example fixture. Add `max-usd`
+      # once tokencalcai 0.4.0 is on npm; older CLIs cannot enforce it.
+      - id: check
+        uses: ./
+        with:
+          usage: fixtures/ai-usage.jsonl
+          monthly-requests: '50000'
+      - run: test -n "${{ steps.check.outputs.cost-usd }}"

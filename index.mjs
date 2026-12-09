@@ -2,6 +2,11 @@
 /**
  * TokenCalc AI cost check for GitHub Actions.
  *
+ * mode: cost (default, free) is described below. mode: watch (Pro) runs
+ * `tokencalcai watch` on a schedule and keeps one issue up to date with the
+ * models the repository calls, commenting when a price or lifecycle notice
+ * changes.
+ *
  * Runs `tokencalcai audit --json` on the pull request head and on its base
  * commit, compares them, writes a job summary, updates one PR comment, and
  * fails the job when the usage budget is exceeded or cannot be checked.
@@ -9,10 +14,11 @@
  * variables set by action.yml, never interpolated into a shell.
  */
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { COMMENT_MARKER, buildReport, ensureBudget } from './lib/compare.mjs';
+import { WATCH_ISSUE_TITLE, WATCH_MARKER, budgetWebhookPayload, buildIssueBody, changeComment, decodeState } from './lib/watch-issue.mjs';
 
 const env = process.env;
 const input = (name, fallback = '') => (env[`INPUT_${name}`] ?? '').trim() || fallback;
@@ -27,6 +33,21 @@ const failOnBudget = input('FAIL_ON_BUDGET', 'true') === 'true';
 const cliVersion = input('CLI_VERSION', 'latest');
 const cliPath = input('CLI_PATH');
 const token = input('GITHUB_TOKEN');
+const mode = input('MODE', 'cost');
+const licenseKey = input('LICENSE_KEY');
+const webhookUrl = input('WEBHOOK_URL');
+const includeTests = input('INCLUDE_TESTS', 'false') === 'true';
+const failOnChanges = input('FAIL_ON_CHANGES', 'false') === 'true';
+
+// Pro secrets reach the CLI only through its environment.
+const cliEnv = {
+  ...process.env,
+  TOKENCALC_CLIENT: 'action',
+  ...(licenseKey ? { TOKENCALC_LICENSE_KEY: licenseKey } : {}),
+  ...(webhookUrl ? { TOKENCALC_WEBHOOK_URL: webhookUrl } : {}),
+};
+if (licenseKey) console.log(`::add-mask::${licenseKey}`);
+if (webhookUrl) console.log(`::add-mask::${webhookUrl}`);
 
 function log(message) {
   console.log(message);
@@ -36,23 +57,25 @@ function annotate(level, message) {
   console.log(`::${level}::${message.replace(/\r?\n/g, ' ')}`);
 }
 
-function runAudit(auditRoot, { withBudget }) {
-  const args = ['audit', '--root', auditRoot, '--json'];
-  if (usagePath) args.push('--usage', usagePath);
-  if (withBudget && maxUsd) args.push('--max-usd', maxUsd);
-
+function runCli(args, cwd) {
   const command = cliPath ? process.execPath : 'npx';
   const commandArgs = cliPath
     ? [path.resolve(workspace, cliPath), ...args]
     : ['--yes', `tokencalcai@${cliVersion}`, ...args];
-
-  const result = spawnSync(command, commandArgs, {
-    cwd: auditRoot,
-    // Lets the CLI tag its catalog request as an Action run (counted anonymously).
-    env: { ...process.env, TOKENCALC_CLIENT: 'action' },
+  return spawnSync(command, commandArgs, {
+    cwd,
+    // TOKENCALC_CLIENT lets the CLI tag its catalog request as an Action run (counted anonymously).
+    env: cliEnv,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   });
+}
+
+function runAudit(auditRoot, { withBudget }) {
+  const args = ['audit', '--root', auditRoot, '--json'];
+  if (usagePath) args.push('--usage', usagePath);
+  if (withBudget && maxUsd) args.push('--max-usd', maxUsd);
+  const result = runCli(args, auditRoot);
   // A failed budget exits 1 but still prints a full JSON report.
   try {
     return JSON.parse(result.stdout);
@@ -141,7 +164,104 @@ function setOutputs(outputs) {
   appendFileSync(env.GITHUB_OUTPUT, `${text}\n`);
 }
 
+/** Pro: post a failed budget check to Slack, Discord or any HTTPS webhook. */
+async function sendBudgetAlert(pr, report) {
+  const license = runCli(['license'], workspace);
+  if (license.status !== 0) {
+    annotate('warning', `Budget alerts need TokenCalc AI Pro: ${(license.stderr || license.stdout || '').trim().split('\n').pop()}`);
+    return;
+  }
+  if (!/^https:\/\//.test(webhookUrl)) {
+    annotate('warning', 'webhook-url must be an https:// URL; no alert was sent.');
+    return;
+  }
+  try {
+    const payload = budgetWebhookPayload(webhookUrl, {
+      repository: env.GITHUB_REPOSITORY,
+      prNumber: pr?.number,
+      prUrl: pr?.html_url,
+      status: report.budgetStatus,
+      costUsd: report.headCostUsd,
+      maxUsd,
+    });
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    log('Sent the budget alert to the webhook.');
+  } catch (error) {
+    annotate('warning', `Could not send the budget alert (${error.message}).`);
+  }
+}
+
+/** Find the open watch issue this action created, if any. */
+async function findWatchIssue() {
+  const api = env.GITHUB_API_URL || 'https://api.github.com';
+  for (let page = 1; page <= 10; page += 1) {
+    const issues = await github('GET', `${api}/repos/${env.GITHUB_REPOSITORY}/issues?state=open&per_page=100&page=${page}`);
+    const found = issues.find((issue) => !issue.pull_request && issue.body?.includes(WATCH_MARKER));
+    if (found) return found;
+    if (issues.length < 100) break;
+  }
+  return null;
+}
+
+/** Pro: scheduled model watch that keeps one issue up to date. */
+async function watchMain() {
+  if (!licenseKey) throw new Error('mode: watch is a TokenCalc AI Pro feature. Add your license key as a secret and pass it as license-key (https://tokencalcai.com/pro).');
+  if (!token) throw new Error('mode: watch needs github-token with issues: write permission.');
+
+  const issue = await findWatchIssue();
+  const dir = mkdtempSync(path.join(env.RUNNER_TEMP || tmpdir(), 'tokencalc-watch-'));
+  const statePath = path.join(dir, 'watch.json');
+  try {
+    const previous = issue ? decodeState(issue.body) : null;
+    if (previous) writeFileSync(statePath, JSON.stringify(previous));
+
+    const args = ['watch', '--root', path.resolve(workspace, root), '--state', statePath, '--write-state', '--json'];
+    if (includeTests) args.push('--include-tests');
+    log(`Checking the models used in ${root}…`);
+    const result = runCli(args, workspace);
+    let report;
+    try {
+      report = JSON.parse(result.stdout);
+    } catch {
+      throw new Error(`tokencalcai watch failed (exit ${result.status}): ${(result.stderr || result.stdout || '').trim().slice(0, 500)}`);
+    }
+    if (!existsSync(statePath)) throw new Error('tokencalcai watch did not save a snapshot.');
+    const state = JSON.parse(readFileSync(statePath, 'utf8'));
+
+    const api = env.GITHUB_API_URL || 'https://api.github.com';
+    const repo = env.GITHUB_REPOSITORY;
+    const body = buildIssueBody(report.markdown, state);
+    let issueNumber;
+    if (issue) {
+      await github('PATCH', `${api}/repos/${repo}/issues/${issue.number}`, { body });
+      issueNumber = issue.number;
+      log(`Updated ${issue.html_url}`);
+    } else {
+      const created = await github('POST', `${api}/repos/${repo}/issues`, { title: WATCH_ISSUE_TITLE, body });
+      issueNumber = created.number;
+      log(`Opened ${created.html_url}`);
+    }
+    const comment = changeComment(report);
+    if (comment) await github('POST', `${api}/repos/${repo}/issues/${issueNumber}/comments`, { body: comment });
+
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${report.markdown}\n`);
+    for (const warning of report.warnings ?? []) annotate('warning', warning);
+    setOutputs({ changes: report.alerts ?? 0, 'issue-number': issueNumber });
+    if (failOnChanges && report.alerts > 0) process.exitCode = 1;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
+  if (mode === 'watch') return watchMain();
+  if (mode !== 'cost') throw new Error(`Unknown mode "${mode}". Use cost or watch.`);
   const event = readEvent();
   const pr = event.pull_request;
 
@@ -183,6 +303,10 @@ async function main() {
         annotate('warning', `Could not post the PR comment (${error.message}). The report is in the job summary.`);
       }
     }
+  }
+
+  if (report.budgetFailed && webhookUrl) {
+    await sendBudgetAlert(pr, report);
   }
 
   if (report.budgetFailed && failOnBudget) {

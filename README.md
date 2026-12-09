@@ -56,6 +56,55 @@ When a PR changes prompts, context size or model choice, update the fixture
 in the same PR. The comment then shows the cost change, and the budget catches
 regressions.
 
+## Pro: model watch and alerts
+
+[TokenCalc AI Pro](https://tokencalcai.com/pro) adds two features on top of
+the free cost check:
+
+- **Model watch.** A scheduled run finds the models your code calls and keeps
+  one issue up to date with their prices and lifecycle notices. When a price
+  changes, a model is retired, or a provider announces a deprecation, the
+  action comments on the issue so its subscribers are notified.
+- **Webhook alerts.** Watch changes, and failed PR budget checks, go to Slack,
+  Discord or any HTTPS webhook.
+
+Add your license key as the repository secret `TOKENCALC_LICENSE_KEY`, and
+optionally a webhook URL as `TOKENCALC_WEBHOOK_URL`:
+
+```yaml
+name: AI model watch
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # every Monday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: vishvaisadev123/tokencalcai-action@v1
+        with:
+          mode: watch
+          license-key: ${{ secrets.TOKENCALC_LICENSE_KEY }}
+          webhook-url: ${{ secrets.TOKENCALC_WEBHOOK_URL }}
+```
+
+The first run saves a baseline; later runs report changes against it. The
+snapshot lives in a hidden comment inside the issue and holds only public
+catalog prices and model IDs. Close the issue to reset the baseline.
+
+For budget alerts in the PR workflow, add the same two inputs to the cost
+check. The license key is sent only to the TokenCalc AI license endpoint; if
+that endpoint is unreachable, Pro features keep running.
+
 ## Inputs
 
 | Input | Default | Description |
@@ -68,10 +117,15 @@ regressions.
 | `fail-on-budget` | `true` | Fail the job on an exceeded or incomplete budget. |
 | `cli-version` | `latest` | `tokencalcai` npm version. |
 | `cli-path` | | Run a local `bin/cli.mjs` instead of npm (testing). |
-| `github-token` | `github.token` | Token for the comment; needs `pull-requests: write`. |
+| `github-token` | `github.token` | Token for the comment; needs `pull-requests: write` (cost) or `issues: write` (watch). |
+| `mode` | `cost` | `cost` for the PR check, `watch` for the Pro model watch. |
+| `license-key` | | Pro license key, from a secret. |
+| `webhook-url` | | Pro: Slack, Discord or HTTPS webhook, from a secret. |
+| `include-tests` | `false` | Watch: also scan test, docs and example files. |
+| `fail-on-changes` | `false` | Watch: fail the job when a watched model changes. |
 
 Outputs: `budget-status`, `cost-usd`, `base-cost-usd`, `monthly-usd`,
-`base-monthly-usd`.
+`base-monthly-usd`; in watch mode, `changes` and `issue-number`.
 
 On pull requests from forks the token is read-only. The comment is skipped
 with a warning, and the full report is still in the job summary.
@@ -86,6 +140,7 @@ Static prompt sizes are character-based estimates, not tokenizer counts.
 ## Requirements
 
 - A Linux, macOS or Windows runner with Node.js 18 or later (`actions/setup-node`).
+- `mode: watch` and webhook alerts need the `tokencalcai` CLI 0.7.0 or later.
 - `max-usd` needs the [`tokencalcai`](https://www.npmjs.com/package/tokencalcai) CLI 0.4.0 or later. With an older CLI the check fails with "Budget not enforced" instead of passing silently.
 
 ## Development

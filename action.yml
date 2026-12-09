@@ -1,11 +1,26 @@
 name: TokenCalc AI Cost Check
-description: Comment the AI API cost change on each pull request and fail CI when a usage budget is exceeded.
+description: Comment the AI API cost change on each pull request, fail CI over budget, and (Pro) watch the models your code calls.
 author: TokenCalc AI
 branding:
   icon: dollar-sign
   color: green
 
 inputs:
+  mode:
+    description: cost (default) comments the cost change on pull requests. watch (TokenCalc AI Pro) runs on a schedule and keeps an issue up to date when a model your code calls changes price or gets a lifecycle notice.
+    default: 'cost'
+  license-key:
+    description: TokenCalc AI Pro license key for mode watch and webhook alerts. Pass it from a repository secret.
+    default: ''
+  webhook-url:
+    description: (Pro) Slack, Discord or other HTTPS webhook. Gets watch changes, and budget failures in cost mode. Pass it from a secret.
+    default: ''
+  include-tests:
+    description: (watch) Also scan test, docs and example files ("true" or "false").
+    default: 'false'
+  fail-on-changes:
+    description: (watch) Fail the job when a watched model changes ("true" or "false").
+    default: 'false'
   root:
     description: Project directory to audit, relative to the repository root.
     default: '.'
@@ -35,6 +50,12 @@ inputs:
     default: ${{ github.token }}
 
 outputs:
+  changes:
+    description: (watch) Number of price, status and lifecycle changes found.
+    value: ${{ steps.check.outputs.changes }}
+  issue-number:
+    description: (watch) Number of the watch issue.
+    value: ${{ steps.check.outputs.issue-number }}
   budget-status:
     description: pass, exceeded, incomplete, or not-set.
     value: ${{ steps.check.outputs.budget-status }}
@@ -58,6 +79,11 @@ runs:
       shell: bash
       run: node "$GITHUB_ACTION_PATH/index.mjs"
       env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_LICENSE_KEY: ${{ inputs.license-key }}
+        INPUT_WEBHOOK_URL: ${{ inputs.webhook-url }}
+        INPUT_INCLUDE_TESTS: ${{ inputs.include-tests }}
+        INPUT_FAIL_ON_CHANGES: ${{ inputs.fail-on-changes }}
         INPUT_ROOT: ${{ inputs.root }}
         INPUT_USAGE: ${{ inputs.usage }}
         INPUT_MAX_USD: ${{ inputs.max-usd }}

@@ -31,6 +31,7 @@ const monthlyRequests = Number(input('MONTHLY_REQUESTS', '0'));
 const postComment = input('COMMENT', 'true') === 'true';
 const failOnBudget = input('FAIL_ON_BUDGET', 'true') === 'true';
 const cliVersion = input('CLI_VERSION', 'latest');
+const monthlyBudget = input('MONTHLY_BUDGET');
 const cliPath = input('CLI_PATH');
 const token = input('GITHUB_TOKEN');
 const mode = input('MODE', 'cost');
@@ -223,7 +224,9 @@ async function watchMain() {
 
     const args = ['watch', '--root', path.resolve(workspace, root), '--state', statePath, '--write-state', '--json'];
     if (includeTests) args.push('--include-tests');
-    log(`Checking the models used in ${root}…`);
+    if (usagePath) args.push('--usage', usagePath);
+    if (usagePath && monthlyBudget) args.push('--budget-usd', monthlyBudget);
+    log(`Checking the models used in ${root}${usagePath ? ' and pricing savings from the usage log' : ''}…`);
     const result = runCli(args, workspace);
     let report;
     try {

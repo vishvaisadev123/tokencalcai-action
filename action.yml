@@ -27,6 +27,9 @@ inputs:
   usage:
     description: Path (relative to root) to a JSON or JSONL usage log with model names and input/output token counts. In cost mode it is the budget fixture; in watch mode (Pro) it adds a weekly token savings plan.
     default: ''
+  monthly-budget:
+    description: Watch mode (Pro) with usage. Monthly AI spend budget in US dollars; alerts when the run rate nears or passes it. Needs CLI 0.9.0+.
+    default: ''
   max-usd:
     description: Fail when the estimated cost of the usage fixture exceeds this many US dollars. Requires usage.
     default: ''
@@ -87,6 +90,7 @@ runs:
         INPUT_ROOT: ${{ inputs.root }}
         INPUT_USAGE: ${{ inputs.usage }}
         INPUT_MAX_USD: ${{ inputs.max-usd }}
+        INPUT_MONTHLY_BUDGET: ${{ inputs.monthly-budget }}
         INPUT_MONTHLY_REQUESTS: ${{ inputs.monthly-requests }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_FAIL_ON_BUDGET: ${{ inputs.fail-on-budget }}

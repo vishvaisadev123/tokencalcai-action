@@ -37,3 +37,15 @@ describe('budgetWebhookPayload', () => {
     assert.match(budgetWebhookPayload('https://hooks.slack.com/services/x', info).text, /PR #7: estimated \$0.61 is over the \$0.50 limit/);
   });
 });
+
+it('changeComment posts spend alerts even when no model changed', () => {
+  const comment = changeComment({
+    baseline: false,
+    changes: [],
+    markdown: '',
+    spend: { alerts: [{ type: 'budget', text: 'On track to spend $620/month, over your $500 budget.' }] },
+  });
+  assert.match(comment, /AI spend alerts/);
+  assert.match(comment, /- On track to spend \$620\/month/);
+  assert.equal(changeComment({ baseline: false, changes: [], spend: { alerts: [] } }), null);
+});

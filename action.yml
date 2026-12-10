@@ -25,7 +25,7 @@ inputs:
     description: Project directory to audit, relative to the repository root.
     default: '.'
   usage:
-    description: Path (relative to root) to a JSON or JSONL usage fixture with model names and input/output token counts.
+    description: Path (relative to root) to a JSON or JSONL usage log with model names and input/output token counts. In cost mode it is the budget fixture; in watch mode (Pro) it adds a weekly token savings plan.
     default: ''
   max-usd:
     description: Fail when the estimated cost of the usage fixture exceeds this many US dollars. Requires usage.

@@ -95,6 +95,7 @@ jobs:
           mode: watch
           license-key: ${{ secrets.TOKENCALC_LICENSE_KEY }}
           webhook-url: ${{ secrets.TOKENCALC_WEBHOOK_URL }}
+          usage: logs/ai-usage.jsonl   # optional: weekly token savings plan
 ```
 
 The first run saves a baseline; later runs report changes against it. The
@@ -110,7 +111,7 @@ that endpoint is unreachable, Pro features keep running.
 | Input | Default | Description |
 | --- | --- | --- |
 | `root` | `.` | Project directory to audit. |
-| `usage` | | Usage fixture path, relative to `root`. |
+| `usage` | | Usage log path, relative to `root`. Cost mode: the budget fixture. Watch mode (Pro): adds a weekly token savings plan in dollars (prompt caching, Batch API, cheaper models) to the issue and webhook. |
 | `max-usd` | | Fail when the fixture's estimated cost exceeds this. Requires `usage`. |
 | `monthly-requests` | | Project the fixture's per-request cost to this monthly volume. |
 | `comment` | `true` | Post or update the PR comment. |
@@ -140,7 +141,7 @@ Static prompt sizes are character-based estimates, not tokenizer counts.
 ## Requirements
 
 - A Linux, macOS or Windows runner with Node.js 18 or later (`actions/setup-node`).
-- `mode: watch` and webhook alerts need the `tokencalcai` CLI 0.7.0 or later.
+- `mode: watch` and webhook alerts need the `tokencalcai` CLI 0.7.0 or later; the weekly savings plan (`usage` in watch mode) needs 0.8.0 or later.
 - `max-usd` needs the [`tokencalcai`](https://www.npmjs.com/package/tokencalcai) CLI 0.4.0 or later. With an older CLI the check fails with "Budget not enforced" instead of passing silently.
 
 ## Development

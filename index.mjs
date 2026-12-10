@@ -223,7 +223,8 @@ async function watchMain() {
 
     const args = ['watch', '--root', path.resolve(workspace, root), '--state', statePath, '--write-state', '--json'];
     if (includeTests) args.push('--include-tests');
-    log(`Checking the models used in ${root}…`);
+    if (usagePath) args.push('--usage', usagePath);
+    log(`Checking the models used in ${root}${usagePath ? ' and pricing savings from the usage log' : ''}…`);
     const result = runCli(args, workspace);
     let report;
     try {
